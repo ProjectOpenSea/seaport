@@ -48,7 +48,7 @@ contract ReferenceZoneInteraction is ZoneInteractionErrors {
             basicOrderParameters, offeredItemType, receivedItemType
         );
 
-        // Order types 2-3 require zone or offerer be caller or zone to approve.
+        // Order types 2-3 require the zone to be the caller or to approve.
         // Note that in cases where fulfiller == zone, the restricted order
         // validation will be skipped.
         if (
@@ -81,9 +81,9 @@ contract ReferenceZoneInteraction is ZoneInteractionErrors {
 
     /**
      * @dev Internal view function to determine if an order has a restricted
-     *      order type and, if so, to ensure that either the offerer or the zone
-     *      are the fulfiller or that a staticcall to `isValidOrder` on the zone
-     *      returns a magic value indicating that the order is currently valid.
+     *      order type and, if so, to ensure that either the zone is the
+     *      fulfiller or that a call to `validateOrder` on the zone returns a
+     *      magic value indicating that the order is currently valid.
      *
      * @param orderHash             The hash of the order.
      * @param basicOrderParameters  The original basic order parameters.
@@ -106,7 +106,7 @@ contract ReferenceZoneInteraction is ZoneInteractionErrors {
             basicOrderParameters, offeredItemType, receivedItemType
         );
 
-        // Order types 2-3 require zone or offerer be caller or zone to approve.
+        // Order types 2-3 require the zone to be the caller or to approve.
         // Note that in cases where fulfiller == zone, the restricted order
         // validation will be skipped.
         if (
@@ -139,8 +139,7 @@ contract ReferenceZoneInteraction is ZoneInteractionErrors {
 
     /**
      * @dev Internal function to check if a restricted advanced order is
-     *      authorized by its zone or offerer, in cases where the caller is not
-     *      the zone or offerer.
+     *      authorized by its zone, in cases where the caller is not the zone.
      *
      * @param advancedOrder        The advanced order in question.
      * @param orderToExecute       The order to execute.
@@ -153,7 +152,7 @@ contract ReferenceZoneInteraction is ZoneInteractionErrors {
      *                             should revert if the order is invalid.
      *
      * @return authorized          A boolean indicating whether the order is
-     *                             authorized by the zone or offerer.
+     *                             authorized by the zone.
      * @return checked             A boolean indicating whether the order has
      *                             been checked for authorization.
      */
@@ -164,7 +163,7 @@ contract ReferenceZoneInteraction is ZoneInteractionErrors {
         bytes32 orderHash,
         bool revertOnUnauthorized
     ) internal returns (bool authorized, bool checked) {
-        // Order types 2-3 require zone or offerer be caller or zone to approve.
+        // Order types 2-3 require the zone to be the caller or to approve.
         if (
             (advancedOrder.parameters.orderType == OrderType.FULL_RESTRICTED
                     || advancedOrder.parameters.orderType
@@ -208,8 +207,7 @@ contract ReferenceZoneInteraction is ZoneInteractionErrors {
 
     /**
      * @dev Internal function to validate that a restricted advanced order is
-     *      authorized by its zone or offerer, in cases where the caller is not
-     *      the zone or offerer.
+     *      authorized by its zone, in cases where the caller is not the zone.
      *
      * @param advancedOrder        The advanced order in question.
      * @param orderToExecute       The order to execute.
@@ -233,7 +231,7 @@ contract ReferenceZoneInteraction is ZoneInteractionErrors {
         address offerer,
         address zone
     ) internal {
-        // Order types 2-3 require zone or offerer be caller or zone to approve.
+        // Order types 2-3 require the zone to be the caller or to approve.
         if (
             (orderType == OrderType.FULL_RESTRICTED
                     || orderType == OrderType.PARTIAL_RESTRICTED)
@@ -287,7 +285,7 @@ contract ReferenceZoneInteraction is ZoneInteractionErrors {
         address offerer,
         address zone
     ) internal {
-        // Order types 2-3 require zone or offerer be caller or zone to approve.
+        // Order types 2-3 require the zone to be the caller or to approve.
         if (
             (orderType == OrderType.FULL_RESTRICTED
                     || orderType == OrderType.PARTIAL_RESTRICTED)
