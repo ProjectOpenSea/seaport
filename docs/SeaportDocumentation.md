@@ -123,7 +123,7 @@ When fulfilling an order via `fulfillOrder` or `fulfillAdvancedOrder`:
    - Derive hash for order
 2. Perform initial validation
    - Ensure current time is inside order range
-   - Ensure valid caller for the order type; if the order type is restricted and the caller is not the offerer or the zone, call the zone to determine whether the order is valid
+   - Ensure valid caller for the order type; if the order type is restricted and the caller is not the zone, call the zone (`authorizeOrder` before any transfers and `validateOrder` after them) to determine whether the order is valid. Being the offerer does not skip these calls.
 3. Retrieve and update order status
    - Ensure order is not cancelled
    - Ensure order is not fully filled
@@ -244,7 +244,7 @@ The contract order lifecycle contains both a stateful `generateOrder` call to de
 
 ### Divergence from Non-Contract Orders
 
-Note that when a collection-wide criteria-based item (criteria = 0) is provided as an input to a contract order, the Seaport app contract has full latitude to choose any identifier they want mid-flight. This deviates from Seaport’s behavior elsewhere, where the fulfiller can pick which identifier to receive by providing a CriteriaResolver. For contract order requests with identifierOrCriteria = 0, Seaport does not expect a corresponding CriteriaResolver, and will revert if one is provided. See `_getGeneratedOrder` and `_compareItems` for more detail.
+Note that when a collection-wide criteria-based item (criteria = 0) is provided as an input to a contract order, the Seaport app contract has full latitude to choose any identifier they want mid-flight. This deviates from Seaport’s behavior elsewhere, where the fulfiller can pick which identifier to receive by providing a CriteriaResolver. For contract order requests with identifierOrCriteria = 0, Seaport does not require a corresponding CriteriaResolver. If one is provided (with an empty proof), the item is resolved to the supplied identifier before `generateOrder` is called, as for any other criteria-based item, so the fulfiller picks the identifier instead. See `_applyCriteriaResolvers`, `_getGeneratedOrder` and `_decodeGenerateOrderReturndata` for more detail.
 
 During fulfillment, contract orders may designate native token (e.g. Ether) offer items; order generator contracts can then send native tokens directly to Seaport as part of the `generateOrder` call (or otherwise), allowing the fulfiller to use those native tokens. Any unused native tokens will be sent to the fulfiller (i.e. the caller). Native tokens can only be sent to Seaport when the reentrancy lock is set, and only then under specific circumstances. This enables conversion between ETH and WETH on-the-fly, among other possibilities. Note that any native tokens sent to Seaport will be immediately spendable by the current (or next) caller. Note also that this is a deviation from Seaport’s behavior elsewhere, where buyers may not supply native tokens as offer items.
 
@@ -258,15 +258,14 @@ To recap everything discussed above, here’s a description of the lifecycle of 
 
 - An EOA buyer calls `fulfillOrder` and passes in an `Order` struct with `OrderParameters` that has `OrderType` of `CONTRACT`. Basically, the order says, "Go to the Seaport app contract at 0x123 and tell it I want to buy at least one Blitmap. Tell the Seaport app that I'm willing to spend up to 10 ETH but no more."
 - `fulfillOrder` calls `_validateAndFulfillAdvancedOrder`, as with other order types.
-- `_validateAndFulfillAdvancedOrder` calls `_validateOrderAndUpdateStatus`, as with other order types.
-- Inside `_validateOrderAndUpdateStatus`, at the point where the code path hits the line `if (orderParameters.orderType == OrderType.CONTRACT) { ...`, the code path for contract orders diverges from the code path for other order types.
-- After some initial checks, `_validateOrderAndUpdateStatus` calls `_getGeneratedOrder`.
+- `_validateAndFulfillAdvancedOrder` calls `_validateOrder`, as with other order types. For a contract order, `_validateOrder` only checks the order's time and that the fraction is 1/1, since there is no stored status or signature to check.
+- `_validateAndFulfillAdvancedOrder` then applies any criteria resolvers and the fraction, as with other order types. At the line `if (orderType != OrderType.CONTRACT) { ...`, the code path for contract orders diverges from the code path for other order types, and `_validateAndFulfillAdvancedOrder` calls `_getGeneratedOrder`.
 - `_getGeneratedOrder` does a low level call to the targeted order generator's `generateOrder` function.
 - The Seaport app contract can do pretty much anything it wants at this point, but a typical example would include processing the arguments it received, picking some NFTs it’s willing to sell, and returning a `SpentItem` array and a `ReceivedItem` array. In this example narrative, the Seaport app's response says "OK, I'm willing to sell the Blitmaps item for 10 ETH."
-- `_getGeneratedOrder` massages the result of the external `generateOrder` call into Seaport format, does some checks, and then returns the order hash to `_validateOrderAndUpdateStatus`.
-- `_validateOrderAndUpdateStatus` transfers the NFTs and the payment via `_applyFractionsAndTransferEach` and performs further checks, including calling `_assertRestrictedAdvancedOrderValidity`.
+- `_getGeneratedOrder` decodes the result of the external `generateOrder` call into Seaport format with `_decodeGenerateOrderReturndata`, which checks it against the requested items, and then returns the order hash to `_validateAndFulfillAdvancedOrder`.
+- `_validateAndFulfillAdvancedOrder` transfers the NFTs and the payment via `_transferEach` and then calls `_assertRestrictedAdvancedOrderValidity`.
   `_assertRestrictedAdvancedOrderValidity` calls the Seaport app contract’s `ratifyOrder` function, which gives the Seaport app a chance to object to the way things played out. If, from the perspective of the Seaport app, something went wrong in the process of the transfer, the Seaport app contract has the opportunity to pass along a revert to Seaport, which will revert the entire `fulfillOrder` function call.
-- If `_assertRestrictedAdvancedOrderValidity` and the other checks all pass, `_validateOrderAndUpdateStatus` emits an `OrderFulfilled` event, and returns `true` to `fulfillOrder`, which in turn returns `true` itself, as with other order types.
+- If `_assertRestrictedAdvancedOrderValidity` and the other checks all pass, `_validateAndFulfillAdvancedOrder` emits an `OrderFulfilled` event, and returns `true` to `fulfillOrder`, which in turn returns `true` itself, as with other order types.
 
 Here’s a simplified code example of what the Seaport app contract from the example above might look like:
 

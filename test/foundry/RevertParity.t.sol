@@ -626,6 +626,36 @@ contract RevertParityTest is BaseOrderTest {
         );
     }
 
+    /// @dev Only the zone skips a restricted order's zone calls; the offerer
+    ///      filling their own order does not. TestZone reverts on zone hash 1
+    ///      with empty extraData, so the offerer's fill reverts with that
+    ///      reason on both builds, and the zone can fill the same order.
+    function test_restrictedOrderCallsZoneWhenOffererFills() public {
+        _forEachSeaport(_restrictedOrderCallsZoneWhenOffererFills);
+    }
+
+    function _restrictedOrderCallsZoneWhenOffererFills(ConsiderationInterface c)
+        internal
+    {
+        TestZone zone = new TestZone();
+        vm.deal(address(zone), ETH_TOTAL);
+        uint256 id = _mint721(alice);
+        OrderParameters memory params =
+            _params(_offer721(id, 1), _ethConsideration(cal));
+        params.orderType = OrderType.FULL_RESTRICTED;
+        params.zone = address(zone);
+        params.zoneHash = bytes32(uint256(1));
+        (Order memory order,) = _sign(c, alicePk, params);
+
+        vm.expectRevert(bytes("Revert on zone hash 1"));
+        vm.prank(alice);
+        c.fulfillOrder{ value: ETH_TOTAL }(order, bytes32(0));
+
+        vm.prank(address(zone));
+        c.fulfillOrder{ value: ETH_TOTAL }(order, bytes32(0));
+        assertEq(test721_1.ownerOf(id), address(zone));
+    }
+
     /// @dev Same failure on the authorizeOrder call made while preparing a
     ///      match, which goes through ZoneInteraction's skip-capable helper
     ///      with revertOnInvalid set. Both builds raise InvalidRestrictedOrder.

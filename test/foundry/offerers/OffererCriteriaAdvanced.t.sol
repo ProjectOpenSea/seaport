@@ -267,6 +267,60 @@ contract OffererCriteriaAdvancedTest is
         assertEq(test721_1.ownerOf(2), address(this));
     }
 
+    /// @dev A wildcard (criteria 0) item on a contract order still takes a
+    ///      criteria resolver with an empty proof. Seaport resolves the item to
+    ///      the supplied identifier before calling `generateOrder`, so the
+    ///      fulfiller picks the token, as for any other criteria-based item.
+    function testWildcardCriteriaResolver() public {
+        setUpWildcardCriteriaResolver();
+
+        test(
+            this.execWildcardCriteriaResolver,
+            Context({ seaport: consideration })
+        );
+        test(
+            this.execWildcardCriteriaResolver,
+            Context({ seaport: referenceConsideration })
+        );
+    }
+
+    function setUpWildcardCriteriaResolver() internal {
+        addOfferItem({
+            itemType: ItemType.ERC721_WITH_CRITERIA,
+            token: address(test721_1),
+            identifier: 0,
+            amount: 1
+        });
+        addConsiderationItem(
+            ConsiderationItem({
+                itemType: ItemType.ERC20,
+                token: address(token1),
+                identifierOrCriteria: 0,
+                startAmount: 1000,
+                endAmount: 1000,
+                recipient: payable(address(offerer))
+            })
+        );
+
+        criteriaResolvers.push(
+            CriteriaResolver({
+                orderIndex: 0,
+                side: Side.OFFER,
+                index: 0,
+                identifier: 2,
+                criteriaProof: new bytes32[](0)
+            })
+        );
+    }
+
+    function execWildcardCriteriaResolver(Context memory context)
+        external
+        stateless
+    {
+        fulfillAdvanced(context, configureAdvancedOrder());
+        assertEq(test721_1.ownerOf(2), address(this));
+    }
+
     function testCriteriaMaximumSpent() public {
         setUpCriteriaMaximumSpent();
 
