@@ -45,16 +45,14 @@ contract ReferenceTokenTransferrer is TokenTransferrerErrors {
             revert TokenTransferGenericFailure(token, from, to, 0, amount);
         }
 
-        // If the token does not return a boolean, revert.
-        if (data.length != 0 && data.length >= 32) {
-            if (!abi.decode(data, (bool))) {
-                revert BadReturnValueFromERC20OnTransfer(
-                    token,
-                    from,
-                    to,
-                    amount
-                );
-            }
+        // Accept no return data, or at least 32 bytes whose first word is 1,
+        // as TokenTransferrer does. Revert on anything else, including 1-31
+        // bytes of return data or a first word other than 1.
+        if (
+            data.length != 0
+                && (data.length < 32 || abi.decode(data, (uint256)) != 1)
+        ) {
+            revert BadReturnValueFromERC20OnTransfer(token, from, to, amount);
         }
     }
 

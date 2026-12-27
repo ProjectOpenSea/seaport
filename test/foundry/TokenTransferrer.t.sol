@@ -11,6 +11,10 @@ import { TestERC20Revert } from "../../contracts/test/TestERC20Revert.sol";
 
 import { TestERC20NotOk } from "../../contracts/test/TestERC20NotOk.sol";
 
+import {
+    TestERC20ReturnData
+} from "../../contracts/test/TestERC20ReturnData.sol";
+
 import { TestERC721Revert } from "../../contracts/test/TestERC721Revert.sol";
 
 import { TestERC1155Revert } from "../../contracts/test/TestERC1155Revert.sol";
@@ -309,5 +313,93 @@ contract TokenTransferrerTest is BaseConduitTest, TokenTransferrerErrors {
             this.execute,
             Context(conduit, expectedRevert, notOkTransfer, noCodeBatchTransfer)
         );
+    }
+
+    function testRevertOneByteReturnData() public {
+        // Return data shorter than one word is not a boolean.
+        _testRevertBadReturnData(hex"00");
+    }
+
+    function testRevertThirtyOneByteReturnData() public {
+        // An abi-encoded true with its first byte cut off.
+        _testRevertBadReturnData(abi.encodePacked(bytes31(uint248(1))));
+    }
+
+    function testRevertNonBooleanReturnData() public {
+        // A full word that is neither 0 nor 1.
+        _testRevertBadReturnData(abi.encode(uint256(2)));
+    }
+
+    function testEmptyReturnData() public {
+        // Tokens that return nothing, like USDT, are accepted.
+        _testTransferWithReturnData("");
+    }
+
+    function testExtraReturnData() public {
+        // Return data longer than one word is accepted if its first word is 1.
+        _testTransferWithReturnData(abi.encode(uint256(1), uint256(2)));
+    }
+
+    function _returnDataToken(bytes memory returnData)
+        internal
+        returns (TestERC20ReturnData token)
+    {
+        token = new TestERC20ReturnData();
+        vm.label(address(token), "tokenReturnData");
+        token.setReturnData(returnData);
+
+        vm.startPrank(alice);
+        token.mint(alice, 100);
+        token.approve(address(conduit), uint256(100));
+        token.approve(address(referenceConduit), uint256(100));
+        vm.stopPrank();
+    }
+
+    function _erc20Transfer(address token)
+        internal
+        view
+        returns (ConduitTransfer[] memory transfers)
+    {
+        transfers = new ConduitTransfer[](1);
+        transfers[0] =
+            ConduitTransfer(ConduitItemType.ERC20, token, alice, bob, 0, 1);
+    }
+
+    function _testRevertBadReturnData(bytes memory returnData) internal {
+        TestERC20ReturnData token = _returnDataToken(returnData);
+        ConduitTransfer[] memory transfers = _erc20Transfer(address(token));
+        ConduitBatch1155Transfer[] memory noBatchTransfers;
+
+        expectedRevert = abi.encodeWithSelector(
+            BadReturnValueFromERC20OnTransfer.selector,
+            address(token),
+            address(alice),
+            address(bob),
+            1
+        );
+
+        test(
+            this.execute,
+            Context(
+                referenceConduit, expectedRevert, transfers, noBatchTransfers
+            )
+        );
+        test(
+            this.execute,
+            Context(conduit, expectedRevert, transfers, noBatchTransfers)
+        );
+    }
+
+    function _testTransferWithReturnData(bytes memory returnData) internal {
+        TestERC20ReturnData token = _returnDataToken(returnData);
+        ConduitTransfer[] memory transfers = _erc20Transfer(address(token));
+
+        referenceConduit.execute(transfers);
+        assertEq(token.balanceOf(alice), 99);
+        assertEq(token.balanceOf(bob), 1);
+
+        conduit.execute(transfers);
+        assertEq(token.balanceOf(alice), 98);
+        assertEq(token.balanceOf(bob), 2);
     }
 }
